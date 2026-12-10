@@ -133,7 +133,7 @@ public class CoreConfigHandlerTests
                 { "tag": "block", "protocol": "blackhole" }
               ],
               "routing": {
-                "domainStrategy": "IPIfNonMatch",
+                "domainStrategy": "AsIs",
                 "rules": [
                   { "type": "field", "network": "tcp,udp", "outboundTag": "proxy" }
                 ]
@@ -206,7 +206,7 @@ public class CoreConfigHandlerTests
 
             var generated = JsonNode.Parse(await File.ReadAllTextAsync(outputPath))!;
             var routing = generated["routing"]!;
-            await routing["domainStrategy"]!.GetValue<string>().Should().BeEqualTo("IPIfNonMatch");
+            await routing["domainStrategy"]!.GetValue<string>().Should().BeEqualTo("AsIs");
             await generated["dns"]!["servers"]![0]!.GetValue<string>().Should().BeEqualTo("1.1.1.1");
 
             var rules = routing["rules"]!.AsArray();
