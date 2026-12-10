@@ -1,5 +1,8 @@
 name: Build Iran Lite for Windows 7
 on:
+  pull_request:
+    branches: [master]
+    paths: ['.github/workflows/iran-lite-win7.yml']
   push:
     branches: [master]
     paths: ['.github/workflows/iran-lite-win7.yml']
@@ -10,7 +13,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  LEGACY_SOURCE_SHA: '4105b31c79eb40253c55d0cc6d4e5626ffdbf75e'
+  LEGACY_SOURCE_SHA: '85730b60cf9196d938dd605aa03748a87a7c7d73'
 jobs:
   build:
     runs-on: windows-latest
