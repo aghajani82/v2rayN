@@ -59,6 +59,8 @@ public class CoreConfigHandlerTests
             """;
         await File.WriteAllTextAsync(sourcePath, customJson);
 
+        await SeedIranLiteRoutingProfileAsync();
+
         var routingItem = new RoutingItem
         {
             RuleSet = JsonUtils.Serialize(new List<RulesItem>
@@ -109,7 +111,10 @@ public class CoreConfigHandlerTests
             await rules[1]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
             await rules[2]!["process"]![0]!.GetValue<string>().Should().BeEqualTo("firefox.exe");
             await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
-            await rules[3]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
+            await rules[3]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("domain:ipmyp.ir");
+            await rules[4]!["ip"]![0]!.GetValue<string>().Should().BeEqualTo("geoip:ir");
+            await rules[5]!["port"]!.GetValue<string>().Should().BeEqualTo("0-65535");
+            await rules[6]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
         }
         finally
         {
@@ -142,31 +147,7 @@ public class CoreConfigHandlerTests
             """;
         await File.WriteAllTextAsync(sourcePath, customJson);
 
-        TestDatabase.Initialize();
-        SQLiteHelper.Instance.CreateTable<RoutingItem>();
-        var iranLiteRoutingItem = new RoutingItem
-        {
-            Id = "custom-json-iran-lite-routing-test",
-            Remarks = Global.IranLiteRoutingName,
-            RuleSet = JsonUtils.Serialize(new List<RulesItem>
-            {
-                new()
-                {
-                    Id = "iran-lite-domains",
-                    Enabled = true,
-                    Domain = ["domain:ipmyp.ir", "domain:example.ir"],
-                    OutboundTag = "direct",
-                },
-                new()
-                {
-                    Id = "iran-lite-ips",
-                    Enabled = true,
-                    Ip = ["geoip:ir", "1.2.3.0/24"],
-                    OutboundTag = "direct",
-                },
-            }),
-        };
-        await SQLiteHelper.Instance.ReplaceAsync(iranLiteRoutingItem);
+        await SeedIranLiteRoutingProfileAsync();
 
         // Simulate the user selecting Global: custom JSON must still receive Iran Lite.
         var activeGlobalRoutingItem = new RoutingItem
@@ -210,18 +191,56 @@ public class CoreConfigHandlerTests
             await generated["dns"]!["servers"]![0]!.GetValue<string>().Should().BeEqualTo("1.1.1.1");
 
             var rules = routing["rules"]!.AsArray();
-            await rules[0]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("domain:ipmyp.ir");
+            await rules[0]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("domain:global-only.example");
             await rules[0]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
-            await rules[1]!["ip"]![0]!.GetValue<string>().Should().BeEqualTo("geoip:ir");
+            await rules[1]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("domain:ipmyp.ir");
             await rules[1]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
-            await rules[2]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
-            await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
+            await rules[2]!["ip"]![0]!.GetValue<string>().Should().BeEqualTo("geoip:ir");
+            await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
+            await rules[3]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
+            await rules[3]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
         }
         finally
         {
             File.Delete(sourcePath);
             File.Delete(outputPath);
         }
+    }
+
+    private static async Task SeedIranLiteRoutingProfileAsync()
+    {
+        TestDatabase.Initialize();
+        SQLiteHelper.Instance.CreateTable<RoutingItem>();
+        var iranLiteRoutingItem = new RoutingItem
+        {
+            Id = "custom-json-iran-lite-routing-test",
+            Remarks = Global.IranLiteRoutingName,
+            RuleSet = JsonUtils.Serialize(new List<RulesItem>
+            {
+                new()
+                {
+                    Id = "iran-lite-domains",
+                    Enabled = true,
+                    Domain = ["domain:ipmyp.ir", "domain:example.ir"],
+                    OutboundTag = "direct",
+                },
+                new()
+                {
+                    Id = "iran-lite-ips",
+                    Enabled = true,
+                    Ip = ["geoip:ir", "1.2.3.0/24"],
+                    OutboundTag = "direct",
+                },
+                new()
+                {
+                    Id = "iran-lite-proxy-fallback",
+                    Enabled = true,
+                    Port = "0-65535",
+                    OutboundTag = "proxy",
+                },
+            }),
+        };
+        await SQLiteHelper.Instance.ReplaceAsync(iranLiteRoutingItem);
     }
 
 }
