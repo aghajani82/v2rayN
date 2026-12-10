@@ -18,7 +18,7 @@ public static class CoreConfigHandler
             result = node.CoreType switch
             {
                 ECoreType.mihomo => await new CoreConfigClashService(config, context.IsTunEnabled).GenerateClientCustomConfig(node, fileName),
-                _ => await GenerateClientCustomConfig(node, fileName)
+                _ => await GenerateClientCustomConfig(node, fileName, node.CoreType == ECoreType.Xray ? context.RoutingItem : null)
             };
         }
         else if (context.RunCoreType == ECoreType.sing_box)
@@ -41,7 +41,7 @@ public static class CoreConfigHandler
         return result;
     }
 
-    private static async Task<RetResult> GenerateClientCustomConfig(ProfileItem node, string? fileName)
+    private static async Task<RetResult> GenerateClientCustomConfig(ProfileItem node, string? fileName, RoutingItem? routingItem)
     {
         var ret = new RetResult();
         try
@@ -73,6 +73,11 @@ public static class CoreConfigHandler
             File.Copy(addressFileName, fileName);
             File.SetAttributes(fileName, FileAttributes.Normal); //Copy will keep the attributes of addressFileName, so we need to add write permissions to fileName just in case of addressFileName is a read-only file.
 
+            if (routingItem != null)
+            {
+                ApplyCustomXrayProcessRules(fileName, routingItem);
+            }
+
             //check again
             if (!File.Exists(fileName))
             {
@@ -92,6 +97,158 @@ public static class CoreConfigHandler
             ret.Msg = ResUI.FailedGenDefaultConfiguration;
             return ret;
         }
+    }
+
+
+    private static void ApplyCustomXrayProcessRules(string fileName, RoutingItem routingItem)
+    {
+        var appRules = JsonUtils.Deserialize<List<RulesItem>>(routingItem.RuleSet)?
+            .Where(rule => rule.Enabled && rule.Process is { Count: > 0 })
+            .ToList() ?? [];
+        if (appRules.Count == 0)
+        {
+            return;
+        }
+
+        var root = JsonNode.Parse(File.ReadAllText(fileName)) as JsonObject
+            ?? throw new InvalidDataException("Custom Xray configuration must be a JSON object.");
+
+        var outbounds = root["outbounds"] as JsonArray;
+        var outboundTags = outbounds?
+            .OfType<JsonObject>()
+            .Select(outbound => ReadJsonString(outbound["tag"]))
+            .Where(tag => !string.IsNullOrWhiteSpace(tag))
+            .Select(tag => tag!)
+            .ToHashSet(StringComparer.Ordinal) ?? [];
+
+        if (outboundTags.Count == 0)
+        {
+            Logging.SaveLog($"{_tag}: Custom Xray configuration has no tagged outbounds; app routing was skipped.");
+            return;
+        }
+
+        var routing = root["routing"] as JsonObject;
+        if (routing == null)
+        {
+            routing = new JsonObject();
+            root["routing"] = routing;
+        }
+
+        var rules = routing["rules"] as JsonArray;
+        if (rules == null)
+        {
+            rules = new JsonArray();
+            routing["rules"] = rules;
+        }
+
+        var fallbackTag = outboundTags.Contains(Global.ProxyTag)
+            ? Global.ProxyTag
+            : rules
+                .OfType<JsonObject>()
+                .Select(rule => ReadJsonString(rule["outboundTag"]))
+                .FirstOrDefault(tag => !string.IsNullOrWhiteSpace(tag) && outboundTags.Contains(tag))
+              ?? outboundTags.First();
+
+        var generatedRules = new List<JsonObject>();
+        foreach (var appRule in appRules)
+        {
+            var processes = appRule.Process!
+                .Where(process => !string.IsNullOrWhiteSpace(process))
+                .Select(process => process.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (processes.Count == 0)
+            {
+                continue;
+            }
+
+            var requestedTag = appRule.OutboundTag;
+            var outboundTag = !string.IsNullOrWhiteSpace(requestedTag) && outboundTags.Contains(requestedTag)
+                ? requestedTag
+                : fallbackTag;
+
+            var processRule = new JsonObject
+            {
+                ["type"] = "field",
+                ["process"] = new JsonArray(),
+                ["outboundTag"] = outboundTag,
+            };
+            var processArray = (JsonArray)processRule["process"]!;
+            foreach (var process in processes)
+            {
+                processArray.Add(process);
+            }
+
+            if (!string.IsNullOrWhiteSpace(appRule.Port))
+            {
+                processRule["port"] = appRule.Port;
+            }
+            if (!string.IsNullOrWhiteSpace(appRule.Network))
+            {
+                processRule["network"] = appRule.Network;
+            }
+            if (appRule.Protocol is { Count: > 0 })
+            {
+                processRule["protocol"] = JsonUtils.SerializeToNode(appRule.Protocol);
+            }
+            if (appRule.InboundTag is { Count: > 0 })
+            {
+                processRule["inboundTag"] = JsonUtils.SerializeToNode(appRule.InboundTag);
+            }
+
+            generatedRules.Add(processRule);
+        }
+
+        if (generatedRules.Count == 0)
+        {
+            return;
+        }
+
+        var insertAt = rules.Count;
+        for (var index = 0; index < rules.Count; index++)
+        {
+            if (IsCustomXrayCatchAllRule(rules[index]))
+            {
+                insertAt = index;
+                break;
+            }
+        }
+
+        foreach (var generatedRule in generatedRules)
+        {
+            rules.Insert(insertAt++, generatedRule);
+        }
+
+        File.WriteAllText(fileName, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static bool IsCustomXrayCatchAllRule(JsonNode? node)
+    {
+        if (node is not JsonObject rule)
+        {
+            return false;
+        }
+
+        var hasOtherMatcher = new[] { "domain", "ip", "port", "source", "user", "protocol", "inboundTag", "process", "attrs" }
+            .Any(property => rule[property] != null);
+        if (hasOtherMatcher)
+        {
+            return false;
+        }
+
+        var network = ReadJsonString(rule["network"]);
+        return network == null
+            || network.Split(',')
+                .Select(value => value.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                .SetEquals(["tcp", "udp"]);
+    }
+
+    private static string? ReadJsonString(JsonNode? node)
+    {
+        return node is JsonValue value && value.TryGetValue<string>(out var result)
+            ? result
+            : null;
     }
 
     public static async Task<RetResult> GenerateClientSpeedtestConfig(Config config, string fileName, List<ServerTestItem> selecteds, ECoreType coreType)
