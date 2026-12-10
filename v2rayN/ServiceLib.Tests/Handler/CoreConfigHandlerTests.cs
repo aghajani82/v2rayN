@@ -117,4 +117,88 @@ public class CoreConfigHandlerTests
             File.Delete(outputPath);
         }
     }
+
+    [Test]
+    public async Task GenerateClientConfig_CustomXrayProfile_ShouldApplyIranLiteDomainAndIpRulesBeforeCatchAll()
+    {
+        var sourcePath = Path.Combine(Path.GetTempPath(), $"v2rayN-iran-lite-{Guid.NewGuid():N}.json");
+        var outputPath = Path.Combine(Path.GetTempPath(), $"v2rayN-output-{Guid.NewGuid():N}.json");
+        const string customJson = """
+            {
+              "log": { "loglevel": "warning" },
+              "dns": { "servers": ["1.1.1.1"] },
+              "outbounds": [
+                { "tag": "proxy", "protocol": "blackhole" },
+                { "tag": "direct", "protocol": "freedom" },
+                { "tag": "block", "protocol": "blackhole" }
+              ],
+              "routing": {
+                "domainStrategy": "IPIfNonMatch",
+                "rules": [
+                  { "type": "field", "network": "tcp,udp", "outboundTag": "proxy" }
+                ]
+              }
+            }
+            """;
+        await File.WriteAllTextAsync(sourcePath, customJson);
+
+        var routingItem = new RoutingItem
+        {
+            RuleSet = JsonUtils.Serialize(new List<RulesItem>
+            {
+                new()
+                {
+                    Id = "iran-lite-domains",
+                    Enabled = true,
+                    Domain = ["domain:ipmyp.ir", "domain:example.ir"],
+                    OutboundTag = "direct",
+                },
+                new()
+                {
+                    Id = "iran-lite-ips",
+                    Enabled = true,
+                    Ip = ["geoip:ir", "1.2.3.0/24"],
+                    OutboundTag = "direct",
+                },
+            }),
+        };
+        var node = new ProfileItem
+        {
+            ConfigType = EConfigType.Custom,
+            CoreType = ECoreType.Xray,
+            Address = sourcePath,
+            Remarks = "custom Xray JSON subscription",
+        };
+        var context = new CoreConfigContext
+        {
+            Node = node,
+            RunCoreType = ECoreType.Xray,
+            RoutingItem = routingItem,
+        };
+
+        try
+        {
+            var result = await CoreConfigHandler.GenerateClientConfig(context, outputPath);
+            await result.Success.Should().BeTrue();
+
+            var generated = JsonNode.Parse(await File.ReadAllTextAsync(outputPath))!;
+            var routing = generated["routing"]!;
+            await routing["domainStrategy"]!.GetValue<string>().Should().BeEqualTo("IPIfNonMatch");
+            await generated["dns"]!["servers"]![0]!.GetValue<string>().Should().BeEqualTo("1.1.1.1");
+
+            var rules = routing["rules"]!.AsArray();
+            await rules[0]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("domain:ipmyp.ir");
+            await rules[0]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
+            await rules[1]!["ip"]![0]!.GetValue<string>().Should().BeEqualTo("geoip:ir");
+            await rules[1]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
+            await rules[2]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
+            await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
+        }
+        finally
+        {
+            File.Delete(sourcePath);
+            File.Delete(outputPath);
+        }
+    }
+
 }
