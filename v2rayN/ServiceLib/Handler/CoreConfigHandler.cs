@@ -75,7 +75,7 @@ public static class CoreConfigHandler
 
             if (routingItem != null)
             {
-                ApplyCustomXrayProcessRules(fileName, routingItem);
+                ApplyCustomXrayRoutingRules(fileName, routingItem);
             }
 
             //check again
@@ -100,10 +100,12 @@ public static class CoreConfigHandler
     }
 
 
-    private static void ApplyCustomXrayProcessRules(string fileName, RoutingItem routingItem)
+    private static void ApplyCustomXrayRoutingRules(string fileName, RoutingItem routingItem)
     {
+        // Apply the active routing channel to custom Xray JSON as well as normal profiles.
+        // This includes Iran Lite domain/IP destinations, not only process selectors.
         var appRules = JsonUtils.Deserialize<List<RulesItem>>(routingItem.RuleSet)?
-            .Where(rule => rule.Enabled && rule.RuleType != ERuleType.DNS && rule.Process is { Count: > 0 })
+            .Where(rule => rule.Enabled && rule.RuleType != ERuleType.DNS)
             .ToList() ?? [];
         if (appRules.Count == 0)
         {
@@ -123,7 +125,7 @@ public static class CoreConfigHandler
 
         if (outboundTags.Count == 0)
         {
-            Logging.SaveLog($"{_tag}: Custom Xray configuration has no tagged outbounds; app routing was skipped.");
+            Logging.SaveLog($"{_tag}: Custom Xray configuration has no tagged outbounds; routing rules were skipped.");
             return;
         }
 
@@ -152,12 +154,29 @@ public static class CoreConfigHandler
         var generatedRules = new List<JsonObject>();
         foreach (var appRule in appRules)
         {
-            var processes = appRule.Process!
-                .Where(process => !string.IsNullOrWhiteSpace(process))
-                .Select(process => process.Trim())
+            var domains = appRule.Domain?
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (processes.Count == 0)
+                .ToArray() ?? [];
+            var ips = appRule.Ip?
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? [];
+            var processes = appRule.Process?
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? [];
+
+            var hasOtherMatcher =
+                !string.IsNullOrWhiteSpace(appRule.Port)
+                || !string.IsNullOrWhiteSpace(appRule.Network)
+                || appRule.Protocol is { Count: > 0 }
+                || appRule.InboundTag is { Count: > 0 };
+
+            if (domains.Length == 0 && ips.Length == 0 && processes.Length == 0 && !hasOtherMatcher)
             {
                 continue;
             }
@@ -167,31 +186,26 @@ public static class CoreConfigHandler
                 ? requestedTag
                 : fallbackTag;
 
-            var processRule = new JsonObject
+            // Domain, IP and process selectors are emitted as separate Xray rules,
+            // matching the normal profile generator's OR semantics.
+            if (domains.Length > 0)
             {
-                ["type"] = "field",
-                ["process"] = CreateJsonStringArray(processes),
-                ["outboundTag"] = outboundTag,
-            };
-
-            if (!string.IsNullOrWhiteSpace(appRule.Port))
-            {
-                processRule["port"] = appRule.Port;
+                generatedRules.Add(CreateCustomXrayRule(appRule, outboundTag, domain: domains));
             }
-            if (!string.IsNullOrWhiteSpace(appRule.Network))
+            if (ips.Length > 0)
             {
-                processRule["network"] = appRule.Network;
+                generatedRules.Add(CreateCustomXrayRule(appRule, outboundTag, ip: ips));
             }
-            if (appRule.Protocol is { Count: > 0 })
+            if (processes.Length > 0)
             {
-                processRule["protocol"] = CreateJsonStringArray(appRule.Protocol);
-            }
-            if (appRule.InboundTag is { Count: > 0 })
-            {
-                processRule["inboundTag"] = CreateJsonStringArray(appRule.InboundTag);
+                generatedRules.Add(CreateCustomXrayRule(appRule, outboundTag, process: processes));
             }
 
-            generatedRules.Add(processRule);
+            // Preserve rules that match only by port/network/protocol/inboundTag.
+            if (domains.Length == 0 && ips.Length == 0 && processes.Length == 0)
+            {
+                generatedRules.Add(CreateCustomXrayRule(appRule, outboundTag));
+            }
         }
 
         if (generatedRules.Count == 0)
@@ -217,6 +231,50 @@ public static class CoreConfigHandler
         File.WriteAllText(fileName, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
+    private static JsonObject CreateCustomXrayRule(
+        RulesItem source,
+        string outboundTag,
+        IEnumerable<string>? domain = null,
+        IEnumerable<string>? ip = null,
+        IEnumerable<string>? process = null)
+    {
+        var rule = new JsonObject
+        {
+            ["type"] = "field",
+            ["outboundTag"] = outboundTag,
+        };
+
+        if (domain != null)
+        {
+            rule["domain"] = CreateJsonStringArray(domain);
+        }
+        if (ip != null)
+        {
+            rule["ip"] = CreateJsonStringArray(ip);
+        }
+        if (process != null)
+        {
+            rule["process"] = CreateJsonStringArray(process);
+        }
+        if (!string.IsNullOrWhiteSpace(source.Port))
+        {
+            rule["port"] = source.Port;
+        }
+        if (!string.IsNullOrWhiteSpace(source.Network))
+        {
+            rule["network"] = source.Network;
+        }
+        if (source.Protocol is { Count: > 0 })
+        {
+            rule["protocol"] = CreateJsonStringArray(source.Protocol);
+        }
+        if (source.InboundTag is { Count: > 0 })
+        {
+            rule["inboundTag"] = CreateJsonStringArray(source.InboundTag);
+        }
+
+        return rule;
+    }
 
     private static JsonArray CreateJsonStringArray(IEnumerable<string> values)
     {
