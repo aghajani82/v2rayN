@@ -77,10 +77,13 @@ jobs:
         run: |
           cd dist
           for checksum in *.sha256; do sha256sum --check "$checksum"; done
-          if gh release view iran-lite-win7-preview.1 >/dev/null 2>&1; then
-            echo "Iran Lite Win7 preview already exists; skipping duplicate publication."
-            exit 0
+          tag='iran-lite-win7-preview.1'
+          title='Iran Lite for Windows 7 SP1 Preview 1'
+          notes='Portable v2rayN 5.39 with Xray 26.9.30 for Windows 7 and the Iran Lite routing preset. Requires .NET Framework 4.8 and Windows 7 SP1 updates. Build and XHTTP configuration validated on a current Windows runner. Windows 7 runtime testing is pending.'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --target "$SOURCE_SHA" --title "$title" --notes "$notes" --prerelease
+            gh release upload "$tag" ./* --clobber
+          else
+            gh release create "$tag" ./* --target "$SOURCE_SHA" \
+              --title "$title" --prerelease --latest=false --notes "$notes"
           fi
-          gh release create iran-lite-win7-preview.1 ./* --target "$SOURCE_SHA" \
-            --title 'Iran Lite for Windows 7 SP1 Preview 1' --prerelease --latest=false \
-            --notes 'Portable v2rayN 5.39 with Xray 26.9.30 for Windows 7 and the Iran Lite routing preset. Requires .NET Framework 4.8 and Windows 7 SP1 updates. Build and XHTTP configuration validated on a current Windows runner. Windows 7 runtime testing is pending.'
