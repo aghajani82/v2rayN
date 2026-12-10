@@ -90,7 +90,7 @@ public class CoreConfigHandlerTests
         {
             Node = node,
             RunCoreType = ECoreType.Xray,
-            RoutingItem = routingItem,
+            RoutingItem = activeGlobalRoutingItem,
         };
 
         try
@@ -142,8 +142,12 @@ public class CoreConfigHandlerTests
             """;
         await File.WriteAllTextAsync(sourcePath, customJson);
 
-        var routingItem = new RoutingItem
+        TestDatabase.Initialize();
+        SQLiteHelper.Instance.CreateTable<RoutingItem>();
+        var iranLiteRoutingItem = new RoutingItem
         {
+            Id = "custom-json-iran-lite-routing-test",
+            Remarks = Global.IranLiteRoutingName,
             RuleSet = JsonUtils.Serialize(new List<RulesItem>
             {
                 new()
@@ -158,6 +162,25 @@ public class CoreConfigHandlerTests
                     Id = "iran-lite-ips",
                     Enabled = true,
                     Ip = ["geoip:ir", "1.2.3.0/24"],
+                    OutboundTag = "direct",
+                },
+            }),
+        };
+        await SQLiteHelper.Instance.ReplaceAsync(iranLiteRoutingItem);
+
+        // Simulate the user selecting Global: custom JSON must still receive Iran Lite.
+        var activeGlobalRoutingItem = new RoutingItem
+        {
+            Id = "custom-json-global-routing-test",
+            Remarks = "Global",
+            IsActive = true,
+            RuleSet = JsonUtils.Serialize(new List<RulesItem>
+            {
+                new()
+                {
+                    Id = "global-only-marker",
+                    Enabled = true,
+                    Domain = ["domain:global-only.example"],
                     OutboundTag = "direct",
                 },
             }),
