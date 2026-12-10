@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using v2rayN.Base;
 using v2rayN.Mode;
 using v2rayN.Resx;
@@ -258,12 +260,17 @@ namespace v2rayN.Handler
                 {
                     rules.protocol = null;
                 }
+                if (rules.process != null && rules.process.Count == 0)
+                {
+                    rules.process = null;
+                }
 
                 var hasDomainIp = false;
                 if (rules.domain != null && rules.domain.Count > 0)
                 {
                     var it = Utils.DeepCopy(rules);
                     it.ip = null;
+                    it.process = null;
                     it.type = "field";
                     for (int k = it.domain.Count - 1; k >= 0; k--)
                     {
@@ -288,6 +295,7 @@ namespace v2rayN.Handler
                 {
                     var it = Utils.DeepCopy(rules);
                     it.domain = null;
+                    it.process = null;
                     it.type = "field";
                     //if (Utils.IsNullOrEmpty(it.port))
                     //{
@@ -297,6 +305,15 @@ namespace v2rayN.Handler
                     //{
                     //    it.protocol = null;
                     //}
+                    v2rayConfig.routing.rules.Add(it);
+                    hasDomainIp = true;
+                }
+                if (rules.process != null && rules.process.Count > 0)
+                {
+                    var it = Utils.DeepCopy(rules);
+                    it.domain = null;
+                    it.ip = null;
+                    it.type = "field";
                     v2rayConfig.routing.rules.Add(it);
                     hasDomainIp = true;
                 }
@@ -998,6 +1015,17 @@ namespace v2rayN.Handler
                     File.WriteAllLines(fileName, fileContent);
                 }
 
+                var coreType = LazyConfig.Instance.GetCoreType(node, node.configType);
+                if (coreType == ECoreType.Xray)
+                {
+                    var appConfig = LazyConfig.Instance.GetConfig();
+                    var activeRouting = GetActiveRoutingItem(appConfig);
+                    if (activeRouting != null)
+                    {
+                        ApplyCustomXrayProcessRules(fileName, activeRouting);
+                    }
+                }
+
                 //msg = string.Format(ResUI.SuccessfulConfiguration, $"[{LazyConfig.Instance.GetConfig().GetGroupRemarks(node.groupId)}] {node.GetSummary()}");
                 msg = string.Format(ResUI.SuccessfulConfiguration, "");
             }
@@ -1008,6 +1036,167 @@ namespace v2rayN.Handler
                 return -1;
             }
             return 0;
+        }
+
+
+        private static RoutingItem GetActiveRoutingItem(Config config)
+        {
+            if (config.enableRoutingAdvanced)
+            {
+                if (config.routings != null
+                    && config.routingIndex >= 0
+                    && config.routingIndex < config.routings.Count)
+                {
+                    return config.routings[config.routingIndex];
+                }
+
+                return null;
+            }
+
+            return ConfigHandler.GetLockedRoutingItem(ref config);
+        }
+
+        private static void ApplyCustomXrayProcessRules(string fileName, RoutingItem routingItem)
+        {
+            var appRules = (routingItem.rules ?? new List<RulesItem>())
+                .Where(rule => rule != null
+                    && rule.enabled
+                    && rule.process != null
+                    && rule.process.Count > 0)
+                .ToList();
+            if (appRules.Count == 0)
+            {
+                return;
+            }
+
+            var root = JObject.Parse(File.ReadAllText(fileName));
+            var outbounds = root["outbounds"] as JArray;
+            var outboundTags = new HashSet<string>(
+                (outbounds ?? new JArray())
+                    .OfType<JObject>()
+                    .Select(outbound => (string)outbound["tag"])
+                    .Where(tag => !string.IsNullOrWhiteSpace(tag)),
+                StringComparer.Ordinal);
+
+            if (outboundTags.Count == 0)
+            {
+                return;
+            }
+
+            var routing = root["routing"] as JObject;
+            if (routing == null)
+            {
+                routing = new JObject();
+                root["routing"] = routing;
+            }
+
+            var rules = routing["rules"] as JArray;
+            if (rules == null)
+            {
+                rules = new JArray();
+                routing["rules"] = rules;
+            }
+
+            var fallbackTag = outboundTags.Contains(Global.agentTag)
+                ? Global.agentTag
+                : rules
+                    .OfType<JObject>()
+                    .Select(rule => (string)rule["outboundTag"])
+                    .FirstOrDefault(tag => !string.IsNullOrWhiteSpace(tag) && outboundTags.Contains(tag))
+                  ?? outboundTags.First();
+
+            var generatedRules = new List<JObject>();
+            foreach (var appRule in appRules)
+            {
+                var processes = appRule.process
+                    .Where(process => !string.IsNullOrWhiteSpace(process))
+                    .Select(process => process.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (processes.Count == 0)
+                {
+                    continue;
+                }
+
+                var requestedTag = appRule.outboundTag;
+                var outboundTag = !string.IsNullOrWhiteSpace(requestedTag) && outboundTags.Contains(requestedTag)
+                    ? requestedTag
+                    : fallbackTag;
+
+                var processRule = new JObject
+                {
+                    ["type"] = "field",
+                    ["process"] = JArray.FromObject(processes),
+                    ["outboundTag"] = outboundTag,
+                };
+                if (!string.IsNullOrWhiteSpace(appRule.port))
+                {
+                    processRule["port"] = appRule.port;
+                }
+                if (appRule.protocol != null && appRule.protocol.Count > 0)
+                {
+                    processRule["protocol"] = JArray.FromObject(appRule.protocol);
+                }
+                if (appRule.inboundTag != null && appRule.inboundTag.Count > 0)
+                {
+                    processRule["inboundTag"] = JArray.FromObject(appRule.inboundTag);
+                }
+
+                generatedRules.Add(processRule);
+            }
+
+            if (generatedRules.Count == 0)
+            {
+                return;
+            }
+
+            var insertAt = rules.Count;
+            for (var index = 0; index < rules.Count; index++)
+            {
+                if (IsCustomXrayCatchAllRule(rules[index]))
+                {
+                    insertAt = index;
+                    break;
+                }
+            }
+
+            foreach (var generatedRule in generatedRules)
+            {
+                rules.Insert(insertAt++, generatedRule);
+            }
+
+            File.WriteAllText(fileName, root.ToString(Formatting.Indented));
+        }
+
+        private static bool IsCustomXrayCatchAllRule(JToken token)
+        {
+            var rule = token as JObject;
+            if (rule == null)
+            {
+                return false;
+            }
+
+            var otherMatchers = new[]
+            {
+                "domain", "ip", "port", "source", "user", "protocol", "inboundTag", "process", "attrs"
+            };
+            if (otherMatchers.Any(property => rule[property] != null))
+            {
+                return false;
+            }
+
+            var network = (string)rule["network"];
+            if (string.IsNullOrWhiteSpace(network))
+            {
+                return true;
+            }
+
+            var networks = network.Split(',')
+                .Select(value => value.Trim())
+                .ToArray();
+            return networks.Length == 2
+                && networks.Contains("tcp", StringComparer.OrdinalIgnoreCase)
+                && networks.Contains("udp", StringComparer.OrdinalIgnoreCase);
         }
 
         public static int GenerateClientConfigContent(VmessItem node, bool blExport, ref V2rayConfig v2rayConfig, out string msg)
