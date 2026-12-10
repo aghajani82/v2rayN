@@ -197,8 +197,10 @@ public class CoreConfigHandlerTests
             await rules[1]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
             await rules[2]!["ip"]![0]!.GetValue<string>().Should().BeEqualTo("geoip:ir");
             await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
-            await rules[3]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
+            await rules[3]!["port"]!.GetValue<string>().Should().BeEqualTo("0-65535");
             await rules[3]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
+            await rules[4]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
+            await rules[4]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
         }
         finally
         {
