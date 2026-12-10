@@ -1,7 +1,7 @@
 name: Build Iran Lite for Windows 7
 on:
   push:
-    branches: [iran-lite-win7]
+    branches: [iran-lite-win7, feat/win7-app-routing]
   workflow_dispatch:
 permissions:
   contents: read
