@@ -24,10 +24,13 @@ namespace v2rayN.Forms
         {
             InitializeComponent();
 
+            groupBox1.Dock = DockStyle.None;
+            groupBox2.Dock = DockStyle.None;
             groupBoxProcess = new GroupBox
             {
                 Text = "Process",
                 Padding = new Padding(6),
+                Dock = DockStyle.None,
             };
             txtProcess = new TextBox
             {
