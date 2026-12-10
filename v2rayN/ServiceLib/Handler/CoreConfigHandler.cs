@@ -170,14 +170,9 @@ public static class CoreConfigHandler
             var processRule = new JsonObject
             {
                 ["type"] = "field",
-                ["process"] = new JsonArray(),
+                ["process"] = CreateJsonStringArray(processes),
                 ["outboundTag"] = outboundTag,
             };
-            var processArray = (JsonArray)processRule["process"]!;
-            foreach (var process in processes)
-            {
-                processArray.Add(process);
-            }
 
             if (!string.IsNullOrWhiteSpace(appRule.Port))
             {
@@ -189,11 +184,11 @@ public static class CoreConfigHandler
             }
             if (appRule.Protocol is { Count: > 0 })
             {
-                processRule["protocol"] = JsonUtils.SerializeToNode(appRule.Protocol);
+                processRule["protocol"] = CreateJsonStringArray(appRule.Protocol);
             }
             if (appRule.InboundTag is { Count: > 0 })
             {
-                processRule["inboundTag"] = JsonUtils.SerializeToNode(appRule.InboundTag);
+                processRule["inboundTag"] = CreateJsonStringArray(appRule.InboundTag);
             }
 
             generatedRules.Add(processRule);
@@ -220,6 +215,19 @@ public static class CoreConfigHandler
         }
 
         File.WriteAllText(fileName, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+
+    private static JsonArray CreateJsonStringArray(IEnumerable<string> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values)
+        {
+            var encoded = JsonEncodedText.Encode(value).ToString();
+            array.Add(JsonNode.Parse($"\\\"{encoded}\\\""));
+        }
+
+        return array;
     }
 
     private static bool IsCustomXrayCatchAllRule(JsonNode? node)
