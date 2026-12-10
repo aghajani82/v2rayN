@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Windows.Forms;
 using v2rayN.Base;
 using v2rayN.Handler;
@@ -16,9 +17,45 @@ namespace v2rayN.Forms
             get; set;
         }
 
+        private GroupBox groupBoxProcess;
+        private TextBox txtProcess;
+
         public RoutingRuleSettingDetailsForm()
         {
             InitializeComponent();
+
+            groupBox1.Dock = DockStyle.None;
+            groupBox2.Dock = DockStyle.None;
+            groupBoxProcess = new GroupBox
+            {
+                Text = "Process",
+                Padding = new Padding(6),
+                Dock = DockStyle.None,
+            };
+            txtProcess = new TextBox
+            {
+                Multiline = true,
+                AcceptsReturn = true,
+                ScrollBars = ScrollBars.Vertical,
+                Dock = DockStyle.Fill,
+            };
+            groupBoxProcess.Controls.Add(txtProcess);
+            panel2.Controls.Add(groupBoxProcess);
+            txtDomain.Dock = DockStyle.Fill;
+            txtIP.Dock = DockStyle.Fill;
+            panel2.Resize += (sender, args) => LayoutRuleEditors();
+            LayoutRuleEditors();
+        }
+
+        private void LayoutRuleEditors()
+        {
+            var width = panel2.ClientSize.Width;
+            var height = panel2.ClientSize.Height;
+            var columnWidth = width / 3;
+
+            groupBox1.SetBounds(0, 0, columnWidth, height);
+            groupBox2.SetBounds(columnWidth, 0, columnWidth, height);
+            groupBoxProcess.SetBounds(columnWidth * 2, 0, width - columnWidth * 2, height);
         }
 
         private void RoutingRuleSettingDetailsForm_Load(object sender, EventArgs e)
@@ -60,6 +97,11 @@ namespace v2rayN.Forms
                     rulesItem.ip = Utils.String2List(txtIP.Text);
                 }
 
+                rulesItem.process = Utils.String2List(txtProcess.Text)
+                    .Select(item => item.Trim())
+                    .Where(item => !string.IsNullOrEmpty(item))
+                    .ToList();
+
                 var protocol = new List<string>();
                 for (int i = 0; i < clbProtocol.Items.Count; i++)
                 {
@@ -80,6 +122,7 @@ namespace v2rayN.Forms
                 cmbOutboundTag.Text = rulesItem.outboundTag;
                 txtDomain.Text = Utils.List2String(rulesItem.domain, true);
                 txtIP.Text = Utils.List2String(rulesItem.ip, true);
+                txtProcess.Text = Utils.List2String(rulesItem.process, true);
 
                 if (rulesItem.inboundTag != null)
                 {
@@ -111,24 +154,23 @@ namespace v2rayN.Forms
             cmbOutboundTag.Text = Global.agentTag;
             txtDomain.Text = string.Empty;
             txtIP.Text = string.Empty;
+            txtProcess.Text = string.Empty;
             chkEnabled.Checked = true;
         }
         private void btnOK_Click(object sender, EventArgs e)
         {
             EndBindingData();
 
-            bool hasRule = 
-                rulesItem.domain != null 
-                && rulesItem.domain.Count > 0 
-                || rulesItem.ip != null 
-                && rulesItem.ip.Count > 0 
-                || rulesItem.protocol != null 
-                && rulesItem.protocol.Count > 0 
+            bool hasRule =
+                rulesItem.domain != null && rulesItem.domain.Count > 0
+                || rulesItem.ip != null && rulesItem.ip.Count > 0
+                || rulesItem.protocol != null && rulesItem.protocol.Count > 0
+                || rulesItem.process != null && rulesItem.process.Count > 0
                 || !Utils.IsNullOrEmpty(rulesItem.port);
 
             if (!hasRule)
             {
-                UI.ShowWarning(string.Format(ResUI.RoutingRuleDetailRequiredTips, "Port/Protocol/Domain/IP"));
+                UI.ShowWarning(string.Format(ResUI.RoutingRuleDetailRequiredTips, "Port/Protocol/Domain/IP/Process"));
                 return;
             }
 

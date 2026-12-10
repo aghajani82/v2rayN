@@ -1,7 +1,7 @@
 name: Build Iran Lite for Windows 7
 on:
   push:
-    branches: [iran-lite-win7]
+    branches: [iran-lite-win7, feat/win7-app-routing]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,14 +21,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           function Download-Verified($Url, $Path, $ExpectedHash) {
-            Invoke-WebRequest $Url -OutFile $Path
-            if ((Get-FileHash $Path -Algorithm SHA256).Hash -ne $ExpectedHash) {
-              throw "Hash mismatch for $Url"
+            curl.exe --fail --location --silent --show-error --retry 3 --output $Path $Url
+            if ($LASTEXITCODE -ne 0) { throw "Download failed for $Url" }
+            $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $ExpectedHash.ToLowerInvariant()) {
+              throw "Hash mismatch for ${Url}: expected $ExpectedHash, got $actual"
             }
           }
           $rules = 'https://raw.githubusercontent.com/aghajani82/clashmi/18ede6ffa12a7a0a2a745c5422d3a9adce6da937/iran-lite'
           $app = Join-Path $env:RUNNER_TEMP app
-          Download-Verified "$rules/iran-lite-domains.dat" "$app/iran-lite-domains.dat" 'aee21821086fc04623f70ff9aa172fc32cad2949240b911172c49e8c55dd7f'
+          Download-Verified "$rules/iran-lite-domains.dat" "$app/iran-lite-domains.dat" 'aee21821086fc04623f70ff9aa172fc32cad2949240b911172c49e4e8c55dd7f'
           Download-Verified "$rules/iran-lite-ips.dat" "$app/iran-lite-ips.dat" 'e33afbf177dcfcb6127e4b4c969f0c447ddcfb85417f47cc0a001bd4cd4c1495'
           Copy-Item LICENSE "$app/v2rayN-LICENSE.txt"
           Copy-Item IRAN-LITE-WIN7.md -Destination $app
