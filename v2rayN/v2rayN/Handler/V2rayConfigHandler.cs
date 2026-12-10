@@ -1022,7 +1022,7 @@ namespace v2rayN.Handler
                     var activeRouting = GetActiveRoutingItem(appConfig);
                     if (activeRouting != null)
                     {
-                        ApplyCustomXrayProcessRules(fileName, activeRouting);
+                        ApplyCustomXrayRoutingRules(fileName, activeRouting);
                     }
                 }
 
@@ -1056,13 +1056,11 @@ namespace v2rayN.Handler
             return ConfigHandler.GetLockedRoutingItem(ref config);
         }
 
-        private static void ApplyCustomXrayProcessRules(string fileName, RoutingItem routingItem)
+        private static void ApplyCustomXrayRoutingRules(string fileName, RoutingItem routingItem)
         {
+            // Apply all enabled destination and process rules from the active routing channel.
             var appRules = (routingItem.rules ?? new List<RulesItem>())
-                .Where(rule => rule != null
-                    && rule.enabled
-                    && rule.process != null
-                    && rule.process.Count > 0)
+                .Where(rule => rule != null && rule.enabled)
                 .ToList();
             if (appRules.Count == 0)
             {
@@ -1108,12 +1106,25 @@ namespace v2rayN.Handler
             var generatedRules = new List<JObject>();
             foreach (var appRule in appRules)
             {
-                var processes = appRule.process
-                    .Where(process => !string.IsNullOrWhiteSpace(process))
-                    .Select(process => process.Trim())
+                var domains = (appRule.domain ?? new List<string>())
+                    .Where(value => !string.IsNullOrWhiteSpace(value) && !value.StartsWith("#"))
+                    .Select(value => value.Trim().Replace(Global.RoutingRuleComma, ","))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                if (processes.Count == 0)
+                var ips = (appRule.ip ?? new List<string>())
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Select(value => value.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var processes = (appRule.process ?? new List<string>())
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Select(value => value.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (domains.Count == 0 && ips.Count == 0 && processes.Count == 0
+                    && string.IsNullOrWhiteSpace(appRule.port)
+                    && (appRule.protocol == null || appRule.protocol.Count == 0))
                 {
                     continue;
                 }
@@ -1123,26 +1134,22 @@ namespace v2rayN.Handler
                     ? requestedTag
                     : fallbackTag;
 
-                var processRule = new JObject
+                if (domains.Count > 0)
                 {
-                    ["type"] = "field",
-                    ["process"] = JArray.FromObject(processes),
-                    ["outboundTag"] = outboundTag,
-                };
-                if (!string.IsNullOrWhiteSpace(appRule.port))
-                {
-                    processRule["port"] = appRule.port;
+                    generatedRules.Add(CreateCustomXrayRoutingRule(appRule, outboundTag, "domain", domains));
                 }
-                if (appRule.protocol != null && appRule.protocol.Count > 0)
+                if (ips.Count > 0)
                 {
-                    processRule["protocol"] = JArray.FromObject(appRule.protocol);
+                    generatedRules.Add(CreateCustomXrayRoutingRule(appRule, outboundTag, "ip", ips));
                 }
-                if (appRule.inboundTag != null && appRule.inboundTag.Count > 0)
+                if (processes.Count > 0)
                 {
-                    processRule["inboundTag"] = JArray.FromObject(appRule.inboundTag);
+                    generatedRules.Add(CreateCustomXrayRoutingRule(appRule, outboundTag, "process", processes));
                 }
-
-                generatedRules.Add(processRule);
+                if (domains.Count == 0 && ips.Count == 0 && processes.Count == 0)
+                {
+                    generatedRules.Add(CreateCustomXrayRoutingRule(appRule, outboundTag, null, null));
+                }
             }
 
             if (generatedRules.Count == 0)
@@ -1166,6 +1173,35 @@ namespace v2rayN.Handler
             }
 
             File.WriteAllText(fileName, root.ToString(Formatting.Indented));
+        }
+
+        private static JObject CreateCustomXrayRoutingRule(
+            RulesItem source, string outboundTag, string selectorName, List<string> selectorValues)
+        {
+            var rule = new JObject
+            {
+                ["type"] = "field",
+                ["outboundTag"] = outboundTag
+            };
+
+            if (!string.IsNullOrWhiteSpace(selectorName) && selectorValues != null)
+            {
+                rule[selectorName] = JArray.FromObject(selectorValues);
+            }
+            if (!string.IsNullOrWhiteSpace(source.port))
+            {
+                rule["port"] = source.port;
+            }
+            if (source.protocol != null && source.protocol.Count > 0)
+            {
+                rule["protocol"] = JArray.FromObject(source.protocol);
+            }
+            if (source.inboundTag != null && source.inboundTag.Count > 0)
+            {
+                rule["inboundTag"] = JArray.FromObject(source.inboundTag);
+            }
+
+            return rule;
         }
 
         private static bool IsCustomXrayCatchAllRule(JToken token)
