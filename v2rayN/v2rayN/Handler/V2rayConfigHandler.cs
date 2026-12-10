@@ -1015,8 +1015,8 @@ namespace v2rayN.Handler
                     File.WriteAllLines(fileName, fileContent);
                 }
 
-                var coreType = LazyConfig.Instance.GetCoreType(node, node.configType);
-                if (coreType == ECoreType.Xray)
+                var customCoreType = LazyConfig.Instance.GetCoreType(node, node.configType);
+                if (customCoreType == ECoreType.Xray)
                 {
                     var appConfig = LazyConfig.Instance.GetConfig();
                     var activeRouting = GetActiveRoutingItem(appConfig);
