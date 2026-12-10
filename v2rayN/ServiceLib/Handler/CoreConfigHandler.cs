@@ -18,7 +18,12 @@ public static class CoreConfigHandler
             result = node.CoreType switch
             {
                 ECoreType.mihomo => await new CoreConfigClashService(config, context.IsTunEnabled).GenerateClientCustomConfig(node, fileName),
-                _ => await GenerateClientCustomConfig(node, fileName, node.CoreType == ECoreType.Xray ? context.RoutingItem : null)
+                _ => await GenerateClientCustomConfig(
+                    node,
+                    fileName,
+                    node.CoreType == ECoreType.Xray
+                        ? await GetCustomXrayRoutingItem(context.RoutingItem)
+                        : null)
             };
         }
         else if (context.RunCoreType == ECoreType.sing_box)
@@ -39,6 +44,30 @@ public static class CoreConfigHandler
         }
 
         return result;
+    }
+
+    private static async Task<RoutingItem?> GetCustomXrayRoutingItem(RoutingItem? activeRoutingItem)
+    {
+        try
+        {
+            // Custom Xray JSON always receives the built-in Iran Lite policy, independent
+            // of the routing preset selected for ordinary profiles.
+            var routingItems = await ConfigDbQuery.RoutingItems();
+            var iranLiteRoutingItem = routingItems?.FirstOrDefault(item =>
+                string.Equals(item.Remarks, Global.IranLiteRoutingName, StringComparison.OrdinalIgnoreCase));
+            if (iranLiteRoutingItem != null)
+            {
+                return iranLiteRoutingItem;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog(_tag, ex);
+        }
+
+        // Older databases may not contain the bundled Iran Lite profile yet.
+        // Retain the previous active-profile behavior as a safe compatibility fallback.
+        return activeRoutingItem;
     }
 
     private static async Task<RetResult> GenerateClientCustomConfig(ProfileItem node, string? fileName, RoutingItem? routingItem)
