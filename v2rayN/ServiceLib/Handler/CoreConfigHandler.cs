@@ -59,7 +59,39 @@ public static class CoreConfigHandler
                 && string.Equals(item.Remarks, Global.IranLiteRoutingName, StringComparison.OrdinalIgnoreCase));
             if (iranLiteRoutingItem != null)
             {
-                return iranLiteRoutingItem;
+                if (activeRoutingItem == null
+                    || activeRoutingItem.Id == iranLiteRoutingItem.Id
+                    || string.Equals(activeRoutingItem.Remarks, Global.IranLiteRoutingName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return iranLiteRoutingItem;
+                }
+
+                // Keep specific rules from the user's selected profile (for example process
+                // selectors and UDP/443 blocking), but discard its broad fallback so Iran Lite
+                // can provide the final proxy rule after its Iranian DIRECT rules.
+                var activeRules = JsonUtils.Deserialize<List<RulesItem>>(activeRoutingItem.RuleSet) ?? [];
+                var iranLiteRules = JsonUtils.Deserialize<List<RulesItem>>(iranLiteRoutingItem.RuleSet) ?? [];
+                var combinedRules = new List<RulesItem>();
+                var seenRules = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var rule in activeRules.Where(rule => rule.Enabled && !IsGenericAppRoutingRule(rule))
+                             .Concat(iranLiteRules.Where(rule => rule.Enabled)))
+                {
+                    var key = JsonUtils.Serialize(rule);
+                    if (seenRules.Add(key))
+                    {
+                        combinedRules.Add(rule);
+                    }
+                }
+
+                return new RoutingItem
+                {
+                    Id = iranLiteRoutingItem.Id,
+                    Remarks = iranLiteRoutingItem.Remarks,
+                    RuleSet = JsonUtils.Serialize(combinedRules),
+                    DomainStrategy = iranLiteRoutingItem.DomainStrategy,
+                    Enabled = true,
+                };
             }
         }
         catch (Exception ex)
@@ -70,6 +102,33 @@ public static class CoreConfigHandler
         // Older databases may not contain the bundled Iran Lite profile yet.
         // Retain the previous active-profile behavior as a safe compatibility fallback.
         return activeRoutingItem;
+    }
+
+    private static bool IsGenericAppRoutingRule(RulesItem rule)
+    {
+        var hasSpecificMatcher =
+            rule.Domain is { Count: > 0 }
+            || rule.Ip is { Count: > 0 }
+            || rule.Process is { Count: > 0 }
+            || rule.InboundTag is { Count: > 0 }
+            || rule.Protocol is { Count: > 0 };
+        if (hasSpecificMatcher)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.Port)
+            && !string.Equals(rule.Port.Trim(), "0-65535", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var network = rule.Network?.Trim();
+        return string.IsNullOrEmpty(network)
+            || network.Split(',')
+                .Select(value => value.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                .SetEquals(["tcp", "udp"]);
     }
 
     private static async Task<RetResult> GenerateClientCustomConfig(ProfileItem node, string? fileName, RoutingItem? routingItem)
