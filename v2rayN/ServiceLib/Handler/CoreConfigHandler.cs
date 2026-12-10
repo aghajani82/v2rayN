@@ -69,7 +69,7 @@ public static class CoreConfigHandler
                 // Keep specific rules from the user's selected profile (for example process
                 // selectors and UDP/443 blocking), but discard its broad fallback so Iran Lite
                 // can provide the final proxy rule after its Iranian DIRECT rules.
-                var activeRules = JsonUtils.Deserialize<List<RulesItem>>(activeRoutingItem.RuleSet) ?? [];
+                var activeRules = JsonUtils.Deserialize<List<RulesItem>>(activeRoutingItem.RuleSet ?? string.Empty) ?? [];
                 var iranLiteRules = JsonUtils.Deserialize<List<RulesItem>>(iranLiteRoutingItem.RuleSet) ?? [];
                 var combinedRules = new List<RulesItem>();
                 var seenRules = new HashSet<string>(StringComparer.Ordinal);
