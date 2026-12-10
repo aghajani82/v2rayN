@@ -13,7 +13,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  LEGACY_SOURCE_SHA: '5b7810df4e63b84c415e1f84827253c6abead70c'
+  LEGACY_SOURCE_SHA: 'dbbe7f50f87d1cf56d2708913a0eaad94e8291d3'
 jobs:
   build:
     runs-on: windows-latest
