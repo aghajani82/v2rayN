@@ -224,7 +224,7 @@ public static class CoreConfigHandler
         foreach (var value in values)
         {
             var encoded = JsonEncodedText.Encode(value).ToString();
-            array.Add(JsonNode.Parse($"\\\"{encoded}\\\""));
+            array.Add(JsonNode.Parse($"\"{encoded}\""));
         }
 
         return array;
