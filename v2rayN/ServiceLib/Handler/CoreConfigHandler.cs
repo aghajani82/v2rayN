@@ -103,7 +103,7 @@ public static class CoreConfigHandler
     private static void ApplyCustomXrayProcessRules(string fileName, RoutingItem routingItem)
     {
         var appRules = JsonUtils.Deserialize<List<RulesItem>>(routingItem.RuleSet)?
-            .Where(rule => rule.Enabled && rule.Process is { Count: > 0 })
+            .Where(rule => rule.Enabled && rule.RuleType != ERuleType.DNS && rule.Process is { Count: > 0 })
             .ToList() ?? [];
         if (appRules.Count == 0)
         {
