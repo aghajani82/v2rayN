@@ -54,7 +54,9 @@ public static class CoreConfigHandler
             // of the routing preset selected for ordinary profiles.
             var routingItems = await ConfigDbQuery.RoutingItems();
             var iranLiteRoutingItem = routingItems?.FirstOrDefault(item =>
-                string.Equals(item.Remarks, Global.IranLiteRoutingName, StringComparison.OrdinalIgnoreCase));
+                item.Enabled
+                && !string.IsNullOrWhiteSpace(item.RuleSet)
+                && string.Equals(item.Remarks, Global.IranLiteRoutingName, StringComparison.OrdinalIgnoreCase));
             if (iranLiteRoutingItem != null)
             {
                 return iranLiteRoutingItem;
