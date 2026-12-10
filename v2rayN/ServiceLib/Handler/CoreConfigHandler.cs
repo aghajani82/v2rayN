@@ -94,7 +94,7 @@ public static class CoreConfigHandler
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
-            ret.Msg = $"{ResUI.FailedGenDefaultConfiguration}: {ex.Message}";
+            ret.Msg = ResUI.FailedGenDefaultConfiguration;
             return ret;
         }
     }
