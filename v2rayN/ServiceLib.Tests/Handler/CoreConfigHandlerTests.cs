@@ -96,20 +96,20 @@ public class CoreConfigHandlerTests
         try
         {
             var result = await CoreConfigHandler.GenerateClientConfig(context, outputPath);
-            result.Success.Should().BeTrue();
+            await result.Success.Should().BeTrue();
 
             var generated = JsonNode.Parse(await File.ReadAllTextAsync(outputPath))!;
             var routing = generated["routing"]!;
-            routing["domainStrategy"]!.GetValue<string>().Should().Be("IPIfNonMatch");
-            generated["dns"]!["servers"]![0]!.GetValue<string>().Should().Be("1.1.1.1");
+            await routing["domainStrategy"]!.GetValue<string>().Should().BeEqualTo("IPIfNonMatch");
+            await generated["dns"]!["servers"]![0]!.GetValue<string>().Should().BeEqualTo("1.1.1.1");
 
             var rules = routing["rules"]!.AsArray();
-            rules[0]!["domain"]![0]!.GetValue<string>().Should().Be("geosite:cn");
-            rules[1]!["process"]![0]!.GetValue<string>().Should().Be("chrome.exe");
-            rules[1]!["outboundTag"]!.GetValue<string>().Should().Be("direct");
-            rules[2]!["process"]![0]!.GetValue<string>().Should().Be("firefox.exe");
-            rules[2]!["outboundTag"]!.GetValue<string>().Should().Be("proxy");
-            rules[3]!["network"]!.GetValue<string>().Should().Be("tcp,udp");
+            await rules[0]!["domain"]![0]!.GetValue<string>().Should().BeEqualTo("geosite:cn");
+            await rules[1]!["process"]![0]!.GetValue<string>().Should().BeEqualTo("chrome.exe");
+            await rules[1]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("direct");
+            await rules[2]!["process"]![0]!.GetValue<string>().Should().BeEqualTo("firefox.exe");
+            await rules[2]!["outboundTag"]!.GetValue<string>().Should().BeEqualTo("proxy");
+            await rules[3]!["network"]!.GetValue<string>().Should().BeEqualTo("tcp,udp");
         }
         finally
         {
@@ -117,5 +117,4 @@ public class CoreConfigHandlerTests
             File.Delete(outputPath);
         }
     }
-
 }
