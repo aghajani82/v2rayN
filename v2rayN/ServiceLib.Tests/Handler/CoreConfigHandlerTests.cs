@@ -96,10 +96,7 @@ public class CoreConfigHandlerTests
         try
         {
             var result = await CoreConfigHandler.GenerateClientConfig(context, outputPath);
-            if (!result.Success)
-            {
-                throw new InvalidOperationException(result.Msg ?? "Custom Xray configuration generation failed.");
-            }
+            await result.Success.Should().BeTrue();
 
             var generated = JsonNode.Parse(await File.ReadAllTextAsync(outputPath))!;
             var routing = generated["routing"]!;
