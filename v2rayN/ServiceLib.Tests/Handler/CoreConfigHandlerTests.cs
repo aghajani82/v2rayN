@@ -90,7 +90,7 @@ public class CoreConfigHandlerTests
         {
             Node = node,
             RunCoreType = ECoreType.Xray,
-            RoutingItem = activeGlobalRoutingItem,
+            RoutingItem = routingItem,
         };
 
         try
@@ -196,7 +196,7 @@ public class CoreConfigHandlerTests
         {
             Node = node,
             RunCoreType = ECoreType.Xray,
-            RoutingItem = routingItem,
+            RoutingItem = activeGlobalRoutingItem,
         };
 
         try
