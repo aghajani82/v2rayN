@@ -23,8 +23,8 @@ jobs:
           function Download-Verified($Url, $Path, $ExpectedHash) {
             curl.exe --fail --location --silent --show-error --retry 3 --output $Path $Url
             if ($LASTEXITCODE -ne 0) { throw "Download failed for $Url" }
-            $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
-            if ($actual -ne $ExpectedHash) {
+            $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $ExpectedHash.ToLowerInvariant()) {
               throw "Hash mismatch for ${Url}: expected $ExpectedHash, got $actual"
             }
           }
